@@ -1,0 +1,23 @@
+=== SERVING — full bench ===
+coherence: 5,929 = 248,089
+\]
+
+**Answer:** 248,089
+tool_call: OK
+C1 r1: 19.4 tok/s (512 tok, 26.4s)
+C1 r2: 19.6 tok/s (512 tok, 26.1s)
+C1 r3: 19.1 tok/s (512 tok, 26.9s)
+MTP: accept 31.6% | mean accepted len 1.63 | pos0 0.45 pos1 0.18
+C2: 31.1 tok/s agg (15.6/req)
+C4: 44.3 tok/s agg (11.1/req)
+TTFT ~8K (6026 tok): 4.01s
+TTFT ~24K (18026 tok): 14.15s
+prefix cache: cold 1.86s -> warm 1.03s (45% cut)
+=== quick eval (20 items) ===
+16 PASS want=3 got='3'
+17 PASS want=3 got='**3**'
+18 PASS want=b got='(b)'
+19 PASS want=10 got='10'
+20 PASS want=55 got='55'
+QUICK-EVAL: 19/20 = 0.95
+GPU KV cache size: 295,872 tokens
