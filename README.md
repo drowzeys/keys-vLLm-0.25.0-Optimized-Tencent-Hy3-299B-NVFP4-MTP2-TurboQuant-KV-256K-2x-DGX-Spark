@@ -204,3 +204,13 @@ Caveats that still bind: graph capture needs ~3.5 GB headroom (GMU 0.82, not 0.8
 a SIGKILL mid-capture), and the eugr build predates `--kv-cache-dtype-skip-layers`, so
 turboquant+MTP is unprotected there — on that image pair MTP with fp8 KV or graphs with
 SPEC=none, pick per checkpoint size.
+
+### Checkpoint compatibility addendum (2026-07-09): LibertAI + MTP does NOT run on this stack
+
+Tested exhaustively: **LibertAIDAI/Hy3-NVFP4 with MTP dies at warmup** (`Triton Error [CUDA]:
+illegal memory access`) on the stock nightly AND the eugr GB10-native build, across marlin and
+flashinfer_cutlass backends, fp8 and turboquant KV, eager and CUDA graphs, with and without the
+`hy_v3_mtp.py` overlay — checkpoint sha256-verified, repo unchanged upstream. LibertAI + MTP works
+only on the aeon/A4Q lineage — recipe and fresh numbers (20.4 tok/s C1, 56% accept, 256K):
+see `Keys-Hy3-NVFP4-W4A4-A4Q-MTP2-Dual-DGX-Spark`. MTP-less LibertAI on this stack is fine
+(fp8 KV, ~11.5 tok/s). This repo's 0xSero recipe is unaffected.
