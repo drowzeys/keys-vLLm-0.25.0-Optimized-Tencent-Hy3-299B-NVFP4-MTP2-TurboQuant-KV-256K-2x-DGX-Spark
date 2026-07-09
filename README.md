@@ -17,8 +17,17 @@ the first requests. The fix is one flag nobody had connected to it:
 TurboQuant KV quantization corrupts the **MTP draft layer's** cache (layer 80). The draft head then
 emits invalid token ids — a hung request dumps `scheduled_spec_decode_tokens=[-1, -1]` — and the
 engine dies with `RPC call to sample_tokens timed out`. Exempting the single draft layer from
-turboquant (its KV stays bf16; the 80 main layers stay k8v4-quantized) makes MTP **coherent and
-stable** with negligible KV-pool cost.
+turboquant (its KV stays bf16; the 80 main layers stay k8v4-quantized) makes MTP coherent and
+stable **for short/medium-form serving** with negligible KV-pool cost.
+
+> **⚠️ KNOWN LIMIT (found in production hours after publishing):** the fix holds for
+> short/medium requests (all 4×512-token stability runs + a 20-item eval passed), but a
+> **long agent-coding session (24.6K-token context, 2,634 tokens into the generation) re-triggered
+> the `[-1, -1]` draft corruption** and killed the engine the same way. There is a second,
+> context/generation-depth-dependent trigger somewhere in the turboquant×MTP interaction that
+> `skip-layers 80` does not cover. **For agent/long-form workloads run `SPEC=none`** (the
+> launcher's stability config) until this is root-caused; MTP k=2 remains fine for
+> chat-length traffic. Numbers in this README are unaffected (measured configs as stated).
 
 ![Build evolution](charts/build-evolution.png)
 
