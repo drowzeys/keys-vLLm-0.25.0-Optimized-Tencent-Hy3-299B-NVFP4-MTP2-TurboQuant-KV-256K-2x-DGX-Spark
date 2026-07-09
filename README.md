@@ -174,3 +174,33 @@ that (or a kernel-level turboquant draft-layer fix) is the path past ~23 tok/s s
 - **[joeynyc](https://github.com/joeynyc/Hy3-295B-NVFP4-2x-DGX-Spark)** — the 2× Spark graphs+turboquant lineage this A/Bs against
 - Prior builds in this series:
   [0.24 A4Q/MTP lane](https://github.com/drowzeys/vLLm-0.24-optimized-Tencent-Hy3-295B-A21B-NVFP4-A4Q-MTP2-4bit-KV-256K-ctx-2x-DGX-Spark)
+
+## Checkpoint lab notes (2026-07-09): the r0b0tlab saga, a draft-expert transplant, and where graphs actually work
+
+Three findings from evaluating **r0b0tlab/Hy3-295B-NVFP4** (modelopt MIXED_PRECISION,
+experts-only NVFP4 — attention and the MTP draft layer kept BF16) as an alternative checkpoint:
+
+1. **The v1.1 export ships a gutted draft layer.** `model.layers.80` has **zero routed
+   experts** — 17 of 593 modules present; every `mlp.experts.*` tensor is missing, so the
+   loader default-initializes 192 experts of noise behind a real router. Symptom: MTP
+   acceptance 16.8% (vs 47% on 0xSero), i.e. the draft is net-negative. Census one
+   `model.safetensors.index.json` grep before downloading 186 GB.
+2. **A dequant transplant repairs it** (`scripts/transplant_draft_experts.py`): dequantize the
+   0xSero checkpoint's 576 layer-80 expert modules from compressed-tensors NVFP4
+   (`W = e2m1(nibble) × fp8(weight_scale) ÷ weight_global_scale`, group 16, interleaved
+   nibbles) to BF16 — which is exactly what r0b0tlab's quant-exclude list declares for layer
+   80 — and splice them in via a derived snapshot (symlinks + one 7.25 GB shard + rewritten
+   index). Result: **acceptance 16.8% → 38.6%, C1 technical +35% (12.7 → 17.1 tok/s),
+   coherent.** MTP k=2 works on the repaired checkpoint (nightly image + flashinfer_cutlass
+   MoE + turboquant KV + `--kv-cache-dtype-skip-layers 80`, eager, 80K ctx).
+3. **CUDA graphs on GB10 are an image-build property, not a config problem.** FULL and
+   PIECEWISE replay both wedge on the stock `nightly-aarch64` image (any MoE backend, spec on
+   or off, breakable-graphs on or off) — the same vLLM generation built GB10-native
+   (`eugr/spark-vllm` playbook lineage) replays FULL graphs through sustained gauntlets
+   without a hiccup. Bonus: `flashinfer_cutlass` accepts modelopt-format checkpoints (it
+   rejects compressed-tensors nvfp4-pack) and skips the marlin repack balloon — +28% KV pool.
+
+Caveats that still bind: graph capture needs ~3.5 GB headroom (GMU 0.82, not 0.85 — 0.85 is
+a SIGKILL mid-capture), and the eugr build predates `--kv-cache-dtype-skip-layers`, so
+turboquant+MTP is unprotected there — on that image pair MTP with fp8 KV or graphs with
+SPEC=none, pick per checkpoint size.
