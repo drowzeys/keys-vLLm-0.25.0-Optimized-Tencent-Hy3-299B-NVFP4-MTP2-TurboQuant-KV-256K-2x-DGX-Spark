@@ -26,8 +26,31 @@ stable **for short/medium-form serving** with negligible KV-pool cost.
 > the `[-1, -1]` draft corruption** and killed the engine the same way. There is a second,
 > context/generation-depth-dependent trigger somewhere in the turboquant×MTP interaction that
 > `skip-layers 80` does not cover. **For agent/long-form workloads run `SPEC=none`** (the
-> launcher's stability config) until this is root-caused; MTP k=2 remains fine for
+> launcher's stability config); MTP k=2 remains fine for
 > chat-length traffic. Numbers in this README are unaffected (measured configs as stated).
+
+### Root cause isolated: it's the TurboQuant KV append, not the scheduler
+
+Discriminating A/B on the same checkpoint and draft (eugr/spark-vllm playbook-lineage image),
+isolating the two suspects:
+
+| KV dtype | MTP k=2 | C1 tok/s | Acceptance | Output |
+|---|---|---|---|---|
+| turboquant_k8v4 | off | 23.0 | n/a | coherent (standing config) |
+| fp8 | **on** | 13–15 (@160K ctx) | healthy | **fully coherent** |
+| turboquant_k8v4 | **on** | **30.4–33.6** | healthy (1.96 mean len / 48%) | **corrupt** |
+
+Same MRV2 scheduler in all three rows — only the KV dtype flips coherence. The corruption lives in
+the **turboquant KV cache append/read path when a spec-decode draft layer is in the loop**, at the
+kernel level (acceptance telemetry stays healthy while the emitted tokens go invalid, so the damage
+is in the cached values, not the proposal logic). The 30+ tok/s prize is real and reachable if the
+turboquant append for draft layers gets fixed upstream; until then the ladder is:
+turboquant no-MTP (23, stable) > fp8+MTP (~14, coherent) > turboquant+MTP (30+, corrupt).
+
+**Stability config verified in production (2026-07-08):** after the long-form crash, the standing
+serve was relaunched as `SPEC=none` + turboquant_k8v4 + `skip-layers 80`, 256K ctx, seqs 4 —
+330,816-token KV pool, coherence and structured `hy_v3` tool calls re-verified. That is the
+launcher's default profile.
 
 ![Build evolution](charts/build-evolution.png)
 
